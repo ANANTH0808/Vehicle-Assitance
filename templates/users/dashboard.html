@@ -1,0 +1,78 @@
+{% extends 'base.html' %}
+{% block title %}Dashboard — RescueRide{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto px-4 py-12">
+
+  <!-- Greeting -->
+  <div class="mb-8">
+    <h1 class="text-2xl font-extrabold text-gray-900">Hello, {{ user.name }}</h1>
+    <p class="text-gray-400 mt-1 text-sm">Ready to get back on the road?</p>
+  </div>
+
+  <!-- Active Request — shown only when one exists -->
+  {% if active_request %}
+  <div class="bg-blue-600 text-white rounded-2xl p-5 mb-6 flex items-center justify-between">
+    <div>
+      <p class="text-xs text-blue-200 font-medium uppercase tracking-wide">Active Request</p>
+      <p class="text-lg font-bold mt-0.5">{{ active_request.get_issue_type_display }}</p>
+      <p class="text-sm text-blue-200 mt-0.5">{{ active_request.get_status_display }}</p>
+    </div>
+    <a href="{% url 'bookings:booking_detail' pk=active_request.pk %}"
+       class="px-4 py-2 bg-white text-blue-600 font-bold rounded-xl text-sm hover:bg-blue-50 transition flex-shrink-0">
+      Track
+    </a>
+  </div>
+  {% endif %}
+
+  <!-- Primary CTA -->
+  {% if not active_request %}
+  <a href="{% url 'bookings:request_service' %}"
+     class="flex items-center justify-center w-full py-5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl transition text-lg mb-6 shadow-sm">
+    <svg class="w-6 h-6 mr-2.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z"/>
+    </svg>
+    Request Help Now
+  </a>
+  {% endif %}
+
+  <!-- Recent Requests -->
+  <div class="bg-white rounded-2xl border border-gray-100 shadow-sm">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+      <h2 class="font-bold text-gray-900 text-sm">Recent Requests</h2>
+      <a href="{% url 'accounts:history' %}" class="text-xs text-blue-600 font-medium hover:underline">View all</a>
+    </div>
+
+    {% if recent_requests %}
+      <div class="divide-y divide-gray-50">
+        {% for req in recent_requests %}
+        <a href="{% url 'bookings:booking_detail' pk=req.pk %}"
+           class="flex items-center justify-between px-5 py-4 hover:bg-gray-50 transition">
+          <div>
+            <p class="font-semibold text-gray-900 text-sm">{{ req.get_issue_type_display }}</p>
+            <p class="text-xs text-gray-400 mt-0.5">{{ req.created_at|date:"d M Y" }}</p>
+          </div>
+          <div class="flex items-center gap-3">
+            {% if req.price %}
+              <span class="text-sm font-bold text-gray-700">₹{{ req.price }}</span>
+            {% endif %}
+            <span class="px-2.5 py-1 rounded-full text-xs font-semibold
+              {% if req.status == 'completed' %}bg-green-100 text-green-700
+              {% elif req.status == 'cancelled' %}bg-red-100 text-red-700
+              {% elif req.status == 'requested' %}bg-yellow-100 text-yellow-700
+              {% else %}bg-blue-100 text-blue-700{% endif %}">
+              {{ req.get_status_display }}
+            </span>
+          </div>
+        </a>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="text-center py-12 px-5">
+        <p class="text-gray-400 text-sm">No requests yet. Tap the button above when you need help.</p>
+      </div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

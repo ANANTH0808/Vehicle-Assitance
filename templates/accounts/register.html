@@ -1,0 +1,66 @@
+{% extends 'base.html' %}
+{% block title %}Register as Customer — RescueRide{% endblock %}
+
+{% block content %}
+<div class="min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 flex items-center justify-center py-12 px-4">
+  <div class="max-w-md w-full">
+    <div class="bg-white rounded-3xl shadow-xl p-8">
+      <div class="text-center mb-8">
+        <div class="w-16 h-16 bg-blue-600 rounded-2xl flex items-center justify-center mx-auto mb-4">
+          <svg class="w-8 h-8 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z"/></svg>
+        </div>
+        <h1 class="text-2xl font-extrabold text-gray-900">Create Account</h1>
+        <p class="text-gray-500 mt-1 text-sm">Join RescueRide as a customer</p>
+      </div>
+
+      <form method="post" class="space-y-5" enctype="multipart/form-data">
+        {% csrf_token %}
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Full Name</label>
+          {{ form.name }}
+          {% if form.name.errors %}<p class="text-red-500 text-xs mt-1">{{ form.name.errors.0 }}</p>{% endif %}
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Email Address</label>
+          {{ form.email }}
+          {% if form.email.errors %}<p class="text-red-500 text-xs mt-1">{{ form.email.errors.0 }}</p>{% endif %}
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Phone Number</label>
+          {{ form.phone }}
+          {% if form.phone.errors %}<p class="text-red-500 text-xs mt-1">{{ form.phone.errors.0 }}</p>{% endif %}
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Password</label>
+          {{ form.password }}
+          {% if form.password.errors %}<p class="text-red-500 text-xs mt-1">{{ form.password.errors.0 }}</p>{% endif %}
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Confirm Password</label>
+          {{ form.confirm_password }}
+          {% if form.confirm_password.errors %}<p class="text-red-500 text-xs mt-1">{{ form.confirm_password.errors.0 }}</p>{% endif %}
+        </div>
+        {% if form.non_field_errors %}
+          <div class="bg-red-50 border border-red-200 rounded-xl p-3">
+            <p class="text-red-600 text-sm">{{ form.non_field_errors.0 }}</p>
+          </div>
+        {% endif %}
+        <button type="submit" class="w-full py-3.5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition">
+          Create My Account
+        </button>
+      </form>
+
+      <div class="mt-6 text-center space-y-2">
+        <p class="text-sm text-gray-500">
+          Already have an account?
+          <a href="{% url 'accounts:login' %}" class="text-blue-600 font-semibold hover:underline">Sign in</a>
+        </p>
+        <p class="text-sm text-gray-500">
+          Want to join as a mechanic?
+          <a href="{% url 'mechanics:register' %}" class="text-orange-500 font-semibold hover:underline">Register here</a>
+        </p>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

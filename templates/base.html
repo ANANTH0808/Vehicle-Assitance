@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{% block title %}RescueRide - Vehicle Breakdown Assistance{% endblock %}</title>
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: { 50:'#eff6ff', 500:'#3b82f6', 600:'#2563eb', 700:'#1d4ed8' },
+            mechanic: { 500:'#f97316', 600:'#ea580c' },
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Google Fonts -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <style>
+    body { font-family: 'Inter', sans-serif; }
+    .toast-container { position: fixed; top: 1rem; right: 1rem; z-index: 9999; }
+    .toast { animation: slideIn .3s ease; }
+    @keyframes slideIn { from { transform: translateX(110%); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+    .spinner { border: 3px solid #e5e7eb; border-top-color: #3b82f6; border-radius: 50%; animation: spin .8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .status-badge { @apply inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold; }
+  </style>
+
+  {% block extra_head %}{% endblock %}
+</head>
+<body class="h-full bg-gray-50">
+
+  <!-- Navbar -->
+  <nav class="bg-white shadow-sm border-b border-gray-100 sticky top-0 z-50">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex justify-between h-16 items-center">
+        <!-- Logo -->
+        <a href="{% url 'accounts:home' %}" class="flex items-center space-x-2">
+          <div class="w-9 h-9 bg-blue-600 rounded-xl flex items-center justify-center">
+            <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+          </div>
+          <span class="text-xl font-bold text-gray-900">Rescue<span class="text-blue-600">Ride</span></span>
+        </a>
+
+        <!-- Desktop Nav -->
+        <div class="hidden md:flex items-center space-x-1">
+          {% if user.is_authenticated %}
+            {% if user.is_mechanic %}
+              <a href="{% url 'mechanics:dashboard' %}" class="px-4 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">Dashboard</a>
+              <a href="{% url 'mechanics:earnings' %}" class="px-4 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">Earnings</a>
+              <a href="{% url 'accounts:history' %}" class="px-4 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">History</a>
+            {% else %}
+              <a href="{% url 'accounts:dashboard' %}" class="px-4 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">Home</a>
+              <a href="{% url 'bookings:request_service' %}" class="px-4 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">Request Help</a>
+              <a href="{% url 'accounts:history' %}" class="px-4 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition">History</a>
+            {% endif %}
+
+            <!-- User Menu -->
+            <div class="relative ml-2" x-data="{ open: false }">
+              <button onclick="toggleUserMenu()" class="flex items-center space-x-2 px-3 py-2 rounded-lg hover:bg-gray-100 transition">
+                {% if user.profile_image %}
+                  <img src="{{ user.profile_image.url }}" class="w-8 h-8 rounded-full object-cover" alt="Profile" />
+                {% else %}
+                  <div class="w-8 h-8 rounded-full bg-blue-600 flex items-center justify-center text-white text-sm font-bold">
+                    {{ user.name|first|upper }}
+                  </div>
+                {% endif %}
+                <span class="text-sm font-medium text-gray-700">{{ user.name|truncatechars:15 }}</span>
+                <svg class="w-4 h-4 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7" /></svg>
+              </button>
+              <div id="userDropdown" class="hidden absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-gray-100 py-1 z-50">
+                <a href="{% if user.is_mechanic %}{% url 'mechanics:profile' %}{% else %}{% url 'accounts:profile' %}{% endif %}" class="flex items-center px-4 py-2 text-sm text-gray-700 hover:bg-gray-50">
+                  <svg class="w-4 h-4 mr-2 text-gray-400" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" /></svg>
+                  Profile
+                </a>
+                <hr class="my-1 border-gray-100" />
+                <a href="{% url 'accounts:logout' %}" class="flex items-center px-4 py-2 text-sm text-red-600 hover:bg-red-50">
+                  <svg class="w-4 h-4 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
+                  Logout
+                </a>
+              </div>
+            </div>
+          {% else %}
+            <a href="{% url 'accounts:login' %}" class="px-4 py-2 text-sm font-medium text-gray-600 hover:text-blue-600 transition">Login</a>
+            <a href="{% url 'accounts:register' %}" class="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition">Register</a>
+            <a href="{% url 'mechanics:register' %}" class="px-4 py-2 text-sm font-medium text-orange-600 border border-orange-200 hover:bg-orange-50 rounded-lg transition">Be a Mechanic</a>
+          {% endif %}
+        </div>
+
+        <!-- Mobile hamburger -->
+        <button onclick="toggleMobileMenu()" class="md:hidden p-2 rounded-lg hover:bg-gray-100">
+          <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16M4 18h16" /></svg>
+        </button>
+      </div>
+    </div>
+
+    <!-- Mobile menu -->
+    <div id="mobileMenu" class="hidden md:hidden border-t border-gray-100 px-4 py-3 space-y-1">
+      {% if user.is_authenticated %}
+        {% if user.is_mechanic %}
+          <a href="{% url 'mechanics:dashboard' %}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 rounded-lg">Dashboard</a>
+          <a href="{% url 'mechanics:earnings' %}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 rounded-lg">Earnings</a>
+        {% else %}
+          <a href="{% url 'accounts:dashboard' %}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 rounded-lg">Home</a>
+          <a href="{% url 'bookings:request_service' %}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 rounded-lg">Request Help</a>
+        {% endif %}
+        <a href="{% url 'accounts:history' %}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 rounded-lg">History</a>
+        <a href="{% url 'accounts:logout' %}" class="block px-3 py-2 text-sm text-red-600 hover:bg-red-50 rounded-lg">Logout</a>
+      {% else %}
+        <a href="{% url 'accounts:login' %}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 rounded-lg">Login</a>
+        <a href="{% url 'accounts:register' %}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-blue-50 rounded-lg">Register as Customer</a>
+        <a href="{% url 'mechanics:register' %}" class="block px-3 py-2 text-sm text-gray-700 hover:bg-orange-50 rounded-lg">Register as Mechanic</a>
+      {% endif %}
+    </div>
+  </nav>
+
+  <!-- Toast Notifications -->
+  <div class="toast-container" id="toastContainer">
+    {% for message in messages %}
+      <div class="toast mb-3 flex items-center p-4 rounded-xl shadow-lg max-w-sm
+        {% if message.tags == 'success' %}bg-green-500{% elif message.tags == 'error' %}bg-red-500{% elif message.tags == 'warning' %}bg-yellow-500{% else %}bg-blue-500{% endif %}
+        text-white" id="toast-{{ forloop.counter }}">
+        <div class="flex-1 text-sm font-medium">{{ message }}</div>
+        <button onclick="this.parentElement.remove()" class="ml-3 text-white opacity-70 hover:opacity-100">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg>
+        </button>
+      </div>
+    {% endfor %}
+  </div>
+
+  <!-- Main Content -->
+  <main class="{% block main_class %}{% endblock %}">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Footer -->
+  <footer class="bg-white border-t border-gray-100 mt-auto">
+    <div class="max-w-7xl mx-auto px-4 py-8">
+      <div class="flex flex-col md:flex-row items-center justify-between">
+        <div class="flex items-center space-x-2 mb-4 md:mb-0">
+          <div class="w-7 h-7 bg-blue-600 rounded-lg flex items-center justify-center">
+            <svg class="w-4 h-4 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" /></svg>
+          </div>
+          <span class="text-gray-900 font-semibold">RescueRide</span>
+        </div>
+        <p class="text-sm text-gray-400">&copy; 2025 RescueRide. All rights reserved.</p>
+        <div class="flex space-x-6 mt-4 md:mt-0">
+          <a href="#" class="text-sm text-gray-400 hover:text-gray-600">Privacy</a>
+          <a href="#" class="text-sm text-gray-400 hover:text-gray-600">Terms</a>
+          <a href="#" class="text-sm text-gray-400 hover:text-gray-600">Support</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // Auto-dismiss toasts after 5s
+    document.querySelectorAll('.toast').forEach(function(t) {
+      setTimeout(function() { t.remove(); }, 5000);
+    });
+
+    function toggleMobileMenu() {
+      document.getElementById('mobileMenu').classList.toggle('hidden');
+    }
+
+    function toggleUserMenu() {
+      document.getElementById('userDropdown').classList.toggle('hidden');
+    }
+
+    document.addEventListener('click', function(e) {
+      const dropdown = document.getElementById('userDropdown');
+      if (dropdown && !dropdown.closest('.relative').contains(e.target)) {
+        dropdown.classList.add('hidden');
+      }
+    });
+
+    // Global toast function
+    function showToast(message, type = 'info') {
+      const colors = { success: 'bg-green-500', error: 'bg-red-500', warning: 'bg-yellow-500', info: 'bg-blue-500' };
+      const toast = document.createElement('div');
+      toast.className = `toast mb-3 flex items-center p-4 rounded-xl shadow-lg max-w-sm ${colors[type]} text-white`;
+      toast.innerHTML = `<div class="flex-1 text-sm font-medium">${message}</div><button onclick="this.parentElement.remove()" class="ml-3 text-white opacity-70 hover:opacity-100"><svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"/></svg></button>`;
+      document.getElementById('toastContainer').appendChild(toast);
+      setTimeout(function() { toast.remove(); }, 5000);
+    }
+
+    function getCookie(name) {
+      const v = `; ${document.cookie}`.split(`; ${name}=`);
+      if (v.length === 2) return v.pop().split(';').shift();
+    }
+  </script>
+
+  {% block extra_scripts %}{% endblock %}
+</body>
+</html>

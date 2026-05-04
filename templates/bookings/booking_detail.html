@@ -1,0 +1,430 @@
+{% extends 'base.html' %}
+{% block title %}Booking #{{ service_request.id }} — RescueRide{% endblock %}
+
+{% block extra_head %}
+<style>
+  #map { height: 380px; border-radius: 16px; }
+  .step-active { @apply bg-blue-600 text-white; }
+  .step-done { @apply bg-green-500 text-white; }
+  .pulse { animation: pulse 2s infinite; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto px-4 py-10">
+
+  <!-- Header -->
+  <div class="flex items-center justify-between mb-8">
+    <div>
+      <h1 class="text-2xl font-extrabold text-gray-900">Booking #{{ service_request.id }}</h1>
+      <p class="text-gray-500 text-sm mt-1">{{ service_request.created_at|date:"d M Y, H:i" }}</p>
+    </div>
+    <span id="statusBadge"
+          class="px-4 py-2 rounded-full font-semibold text-sm
+            {% if service_request.status == 'completed' %}bg-green-100 text-green-700
+            {% elif service_request.status == 'cancelled' %}bg-red-100 text-red-700
+            {% elif service_request.status == 'requested' %}bg-yellow-100 text-yellow-700
+            {% else %}bg-blue-100 text-blue-700{% endif %}">
+      {{ service_request.get_status_display }}
+    </span>
+  </div>
+
+  <div class="grid lg:grid-cols-3 gap-6">
+
+    <!-- Left Column -->
+    <div class="lg:col-span-2 space-y-6">
+
+      <!-- Status Tracker -->
+      {% if service_request.status not in 'completed,cancelled' %}
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="font-bold text-gray-900">Live Status</h2>
+          <div class="flex items-center space-x-1.5 text-xs text-gray-400">
+            <div class="w-2 h-2 bg-green-500 rounded-full pulse"></div>
+            <span>Auto-refreshing</span>
+          </div>
+        </div>
+
+        {% with steps="requested,accepted,on_the_way,arrived,in_progress,completed" %}
+        <div class="flex items-center justify-between relative">
+          <div class="absolute top-4 left-0 right-0 h-0.5 bg-gray-200 z-0"></div>
+          {% for step_key, step_label in status_steps %}
+          <div class="flex flex-col items-center relative z-10">
+            <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold
+              {% if service_request.status == step_key %}bg-blue-600 text-white ring-4 ring-blue-100
+              {% elif forloop.counter <= status_index %}bg-green-500 text-white
+              {% else %}bg-gray-200 text-gray-400{% endif %}">
+              {% if forloop.counter < status_index %}✓{% else %}{{ forloop.counter }}{% endif %}
+            </div>
+            <p class="text-xs text-gray-500 mt-1.5 text-center max-w-16">{{ step_label }}</p>
+          </div>
+          {% empty %}
+          <!-- Static fallback steps -->
+          {% for pair in "1,2,3,4,5" %}
+          <div class="flex flex-col items-center relative z-10">
+            <div class="w-8 h-8 rounded-full bg-gray-200 text-gray-400 flex items-center justify-center text-xs font-bold">
+              {{ forloop.counter }}
+            </div>
+          </div>
+          {% endfor %}
+          {% endfor %}
+        </div>
+        {% endwith %}
+      </div>
+      {% endif %}
+
+      <!-- Map -->
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <h2 class="font-bold text-gray-900 mb-4">Location</h2>
+        <div id="map" class="bg-gray-100"></div>
+        {% if not GOOGLE_MAPS_API_KEY %}
+        <p class="text-xs text-gray-400 mt-2 text-center">Configure GOOGLE_MAPS_API_KEY to see the map</p>
+        {% endif %}
+      </div>
+
+      <!-- Job Details -->
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <h2 class="font-bold text-gray-900 mb-4">Request Details</h2>
+        <dl class="grid grid-cols-2 gap-4 text-sm">
+          <div>
+            <dt class="text-gray-400 font-medium">Vehicle Type</dt>
+            <dd class="text-gray-900 font-semibold mt-0.5">{{ service_request.get_vehicle_type_display }}</dd>
+          </div>
+          <div>
+            <dt class="text-gray-400 font-medium">Issue Type</dt>
+            <dd class="text-gray-900 font-semibold mt-0.5">{{ service_request.get_issue_type_display }}</dd>
+          </div>
+          {% if service_request.description %}
+          <div class="col-span-2">
+            <dt class="text-gray-400 font-medium">Description</dt>
+            <dd class="text-gray-900 mt-0.5">{{ service_request.description }}</dd>
+          </div>
+          {% endif %}
+          {% if service_request.user_address %}
+          <div class="col-span-2">
+            <dt class="text-gray-400 font-medium">Location</dt>
+            <dd class="text-gray-900 mt-0.5">{{ service_request.user_address }}</dd>
+          </div>
+          {% endif %}
+          {% if service_request.price %}
+          <div>
+            <dt class="text-gray-400 font-medium">Service Price</dt>
+            <dd class="text-2xl font-extrabold text-gray-900 mt-0.5">₹{{ service_request.price }}</dd>
+          </div>
+          {% endif %}
+        </dl>
+
+        {% if service_request.issue_image %}
+        <div class="mt-4">
+          <p class="text-gray-400 text-sm font-medium mb-2">Issue Photo</p>
+          <img src="{{ service_request.issue_image.url }}" class="w-full max-w-sm rounded-xl object-cover" alt="Issue" />
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+    <!-- Right Column -->
+    <div class="space-y-6">
+
+      <!-- Mechanic / Customer Card -->
+      {% if service_request.mechanic and not user.is_mechanic %}
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6" id="mechanicCard">
+        <h2 class="font-bold text-gray-900 mb-4">Your Mechanic</h2>
+        <div class="flex items-center space-x-3 mb-4">
+          <div class="w-12 h-12 rounded-xl bg-orange-500 flex items-center justify-center text-white font-bold text-lg">
+            {{ service_request.mechanic.name|first|upper }}
+          </div>
+          <div>
+            <p class="font-bold text-gray-900">{{ service_request.mechanic.name }}</p>
+            <p class="text-sm text-gray-500">{{ service_request.mechanic.mechanic_profile.get_vehicle_types_supported_display }}</p>
+          </div>
+        </div>
+        <div class="space-y-2 text-sm">
+          <a href="tel:{{ service_request.mechanic.phone }}"
+             class="flex items-center space-x-2 px-4 py-2.5 bg-green-50 text-green-700 font-semibold rounded-xl hover:bg-green-100 transition">
+            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.948V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
+            <span>Call {{ service_request.mechanic.phone }}</span>
+          </a>
+          <div class="flex items-center justify-between px-4 py-2.5 bg-gray-50 rounded-xl">
+            <span class="text-gray-500">Rating</span>
+            <span class="font-bold text-yellow-500">{{ service_request.mechanic.mechanic_profile.rating }}★</span>
+          </div>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if user.is_mechanic and service_request.mechanic == user %}
+      <!-- Customer Card for Mechanic View -->
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <h2 class="font-bold text-gray-900 mb-4">Customer Details</h2>
+        <p class="font-bold text-gray-900">{{ service_request.customer.name }}</p>
+        <a href="tel:{{ service_request.customer.phone }}"
+           class="mt-3 flex items-center space-x-2 px-4 py-2.5 bg-green-50 text-green-700 font-semibold rounded-xl hover:bg-green-100 transition text-sm">
+          <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.948V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"/></svg>
+          <span>{{ service_request.customer.phone }}</span>
+        </a>
+      </div>
+
+      <!-- Mechanic Action Panel -->
+      {% if service_request.status not in 'completed,cancelled' %}
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <h2 class="font-bold text-gray-900 mb-4">Job Actions</h2>
+
+        <!-- Set Price -->
+        {% if not service_request.price %}
+        <div class="mb-4">
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Set Service Price (₹)</label>
+          <div class="flex gap-2">
+            <input type="number" id="priceInput" placeholder="e.g. 500" min="1"
+                   class="flex-1 px-3 py-2 border border-gray-300 rounded-lg text-sm focus:ring-2 focus:ring-blue-500" />
+            <button onclick="setPrice()" class="px-4 py-2 bg-blue-600 text-white font-semibold rounded-lg text-sm hover:bg-blue-700">Set</button>
+          </div>
+        </div>
+        {% endif %}
+
+        <!-- Status Buttons -->
+        <div class="space-y-2" id="statusButtons">
+          {% if service_request.status == 'accepted' %}
+          <button onclick="updateStatus('on_the_way')"
+                  class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl transition">
+            I'm On The Way
+          </button>
+          {% elif service_request.status == 'on_the_way' %}
+          <button onclick="updateStatus('arrived')"
+                  class="w-full py-3 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl transition">
+            I've Arrived
+          </button>
+          {% elif service_request.status == 'arrived' %}
+          <button onclick="updateStatus('in_progress')"
+                  class="w-full py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl transition">
+            Start Repair
+          </button>
+          {% elif service_request.status == 'in_progress' %}
+          <button onclick="updateStatus('completed')"
+                  class="w-full py-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-xl transition">
+            Mark Completed
+          </button>
+          {% endif %}
+        </div>
+
+        <!-- Cash Payment -->
+        {% if service_request.status == 'completed' and not service_request.is_paid %}
+        <button onclick="markCashPayment()" class="mt-3 w-full py-3 bg-gray-700 hover:bg-gray-800 text-white font-bold rounded-xl transition">
+          Confirm Cash Received
+        </button>
+        {% endif %}
+      </div>
+      {% endif %}
+      {% endif %}
+
+      <!-- Payment & Cancel -->
+      {% if not user.is_mechanic %}
+      {% if service_request.status == 'completed' and not service_request.is_paid and service_request.price %}
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <h2 class="font-bold text-gray-900 mb-2">Payment Due</h2>
+        <p class="text-3xl font-extrabold text-gray-900 mb-4">₹{{ service_request.price }}</p>
+        <a href="{% url 'payments:initiate' pk=service_request.pk %}"
+           class="block w-full py-3 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl transition text-center">
+          Pay Now
+        </a>
+      </div>
+      {% endif %}
+
+      {% if service_request.is_paid %}
+      <div class="bg-green-50 border border-green-200 rounded-2xl p-5 flex items-center space-x-3">
+        <svg class="w-6 h-6 text-green-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+        <div>
+          <p class="font-bold text-green-800">Payment Complete</p>
+          <p class="text-green-700 text-sm">Thank you for using RescueRide!</p>
+        </div>
+      </div>
+      {% endif %}
+
+      {% if service_request.can_cancel %}
+      <button onclick="cancelRequest()" class="w-full py-3 border-2 border-red-200 text-red-600 font-bold rounded-xl hover:bg-red-50 transition">
+        Cancel Request
+      </button>
+      {% endif %}
+      {% endif %}
+
+      <!-- Review Section -->
+      {% if service_request.status == 'completed' and not user.is_mechanic %}
+      {% if review %}
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <h2 class="font-bold text-gray-900 mb-3">Your Review</h2>
+        <div class="text-2xl text-yellow-500 mb-2">
+          {% for i in "12345" %}
+            {% if forloop.counter <= review.rating %}★{% else %}☆{% endif %}
+          {% endfor %}
+        </div>
+        {% if review.comment %}<p class="text-gray-600 text-sm">{{ review.comment }}</p>{% endif %}
+      </div>
+      {% elif review_form %}
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-6">
+        <h2 class="font-bold text-gray-900 mb-4">Rate Your Experience</h2>
+        <form method="post">
+          {% csrf_token %}
+          <div class="mb-4">
+            <div class="flex space-x-2" id="starRating">
+              {% for i in "12345" %}
+              <button type="button" onclick="setRating({{ forloop.counter }})"
+                      class="star-btn text-3xl text-gray-300 hover:text-yellow-400 transition" data-val="{{ forloop.counter }}">★</button>
+              {% endfor %}
+            </div>
+            <input type="hidden" name="rating" id="ratingInput" value="5" />
+          </div>
+          <div class="mb-4">
+            {{ review_form.comment }}
+          </div>
+          <button type="submit" name="submit_review"
+                  class="w-full py-3 bg-yellow-400 hover:bg-yellow-500 text-gray-900 font-bold rounded-xl transition">
+            Submit Review
+          </button>
+        </form>
+      </div>
+      {% endif %}
+      {% endif %}
+
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+{% if GOOGLE_MAPS_API_KEY %}
+<script src="https://maps.googleapis.com/maps/api/js?key={{ GOOGLE_MAPS_API_KEY }}&callback=initMap" async defer></script>
+{% endif %}
+<script>
+const requestId = {{ service_request.id }};
+const userLat = {{ service_request.user_latitude }};
+const userLng = {{ service_request.user_longitude }};
+const mechanicLat = {{ service_request.mechanic_latitude|default:"null" }};
+const mechanicLng = {{ service_request.mechanic_longitude|default:"null" }};
+let map = null, directionsRenderer = null, mechanicMarker = null;
+
+function initMap() {
+  map = new google.maps.Map(document.getElementById('map'), {
+    center: { lat: userLat, lng: userLng },
+    zoom: 14,
+    disableDefaultUI: true,
+    zoomControl: true,
+  });
+
+  new google.maps.Marker({ position: { lat: userLat, lng: userLng }, map,
+    icon: { url: 'https://maps.google.com/mapfiles/ms/icons/blue-dot.png' }, title: 'Your Location' });
+
+  if (mechanicLat && mechanicLng) {
+    mechanicMarker = new google.maps.Marker({
+      position: { lat: mechanicLat, lng: mechanicLng }, map,
+      icon: { url: 'https://maps.google.com/mapfiles/ms/icons/orange-dot.png' }, title: 'Mechanic'
+    });
+    drawRoute(mechanicLat, mechanicLng);
+  }
+}
+
+function drawRoute(mLat, mLng) {
+  if (!map) return;
+  if (directionsRenderer) directionsRenderer.setMap(null);
+  const ds = new google.maps.DirectionsService();
+  directionsRenderer = new google.maps.DirectionsRenderer({ suppressMarkers: true });
+  directionsRenderer.setMap(map);
+  ds.route({
+    origin: { lat: mLat, lng: mLng },
+    destination: { lat: userLat, lng: userLng },
+    travelMode: google.maps.TravelMode.DRIVING,
+  }, function(result, status) {
+    if (status === 'OK') directionsRenderer.setDirections(result);
+  });
+}
+
+// Star rating
+function setRating(val) {
+  document.getElementById('ratingInput').value = val;
+  document.querySelectorAll('.star-btn').forEach(function(btn) {
+    btn.classList.toggle('text-yellow-400', parseInt(btn.dataset.val) <= val);
+    btn.classList.toggle('text-gray-300', parseInt(btn.dataset.val) > val);
+  });
+}
+setRating(5);
+
+// Status polling
+{% if service_request.status not in 'completed,cancelled' %}
+function pollStatus() {
+  fetch(`/booking/${requestId}/status/`)
+    .then(r => r.json())
+    .then(data => {
+      document.getElementById('statusBadge').textContent = data.status_label;
+
+      if (data.mechanic && data.mechanic.latitude && map) {
+        const pos = { lat: data.mechanic.latitude, lng: data.mechanic.longitude };
+        if (mechanicMarker) mechanicMarker.setPosition(pos);
+        else {
+          mechanicMarker = new google.maps.Marker({ position: pos, map,
+            icon: { url: 'https://maps.google.com/mapfiles/ms/icons/orange-dot.png' } });
+        }
+        drawRoute(data.mechanic.latitude, data.mechanic.longitude);
+      }
+
+      if (data.status === 'completed' || data.status === 'cancelled') {
+        clearInterval(pollTimer);
+        location.reload();
+      }
+    })
+    .catch(() => {});
+}
+const pollTimer = setInterval(pollStatus, 5000);
+{% endif %}
+
+// Actions
+function updateStatus(newStatus) {
+  fetch(`/mechanic/update-status/${requestId}/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+    body: JSON.stringify({ status: newStatus })
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.status) { showToast('Status updated: ' + data.label, 'success'); setTimeout(() => location.reload(), 1200); }
+    else showToast(data.error || 'Failed to update status.', 'error');
+  });
+}
+
+function setPrice() {
+  const price = document.getElementById('priceInput').value;
+  if (!price || price <= 0) { showToast('Enter a valid price.', 'warning'); return; }
+  fetch(`/booking/${requestId}/set-price/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+    body: JSON.stringify({ price: parseFloat(price) })
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.price) { showToast(`Price set to ₹${data.price}`, 'success'); setTimeout(() => location.reload(), 1200); }
+    else showToast(data.error || 'Error setting price.', 'error');
+  });
+}
+
+function cancelRequest() {
+  const reason = prompt('Reason for cancellation (optional):') || '';
+  if (!confirm('Are you sure you want to cancel?')) return;
+  fetch(`/booking/${requestId}/cancel/`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+    body: JSON.stringify({ reason })
+  })
+  .then(r => r.json())
+  .then(data => {
+    showToast(data.message || 'Cancelled.', 'info');
+    setTimeout(() => location.reload(), 1200);
+  });
+}
+
+function markCashPayment() {
+  fetch(`/payment/${requestId}/cash/`, {
+    method: 'POST', headers: { 'X-CSRFToken': getCookie('csrftoken') }
+  })
+  .then(r => r.json())
+  .then(data => { showToast(data.message, 'success'); setTimeout(() => location.reload(), 1200); });
+}
+</script>
+{% endblock %}

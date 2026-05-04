@@ -1,0 +1,42 @@
+{% extends 'base.html' %}
+{% block title %}Job History — RescueRide{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl mx-auto px-4 py-10">
+  <h1 class="text-2xl font-extrabold text-gray-900 mb-8">Job History</h1>
+
+  {% if requests %}
+    <div class="space-y-4">
+      {% for req in requests %}
+      <a href="{% url 'bookings:booking_detail' pk=req.pk %}"
+         class="block bg-white rounded-2xl shadow-sm border border-gray-100 hover:border-orange-200 hover:shadow-md transition p-6">
+        <div class="flex items-start justify-between">
+          <div>
+            <div class="flex items-center gap-2 mb-1">
+              <span class="font-bold text-gray-900">{{ req.get_issue_type_display }}</span>
+              <span class="text-xs text-gray-400">#{{ req.id }}</span>
+            </div>
+            <p class="text-sm text-gray-500">Customer: <span class="font-medium text-gray-700">{{ req.customer.name }}</span></p>
+            <p class="text-sm text-gray-500">{{ req.get_vehicle_type_display }} &middot; {{ req.created_at|date:"d M Y, H:i" }}</p>
+          </div>
+          <div class="flex flex-col items-end gap-2">
+            <span class="px-3 py-1 rounded-full text-xs font-semibold
+              {% if req.status == 'completed' %}bg-green-100 text-green-700{% elif req.status == 'cancelled' %}bg-red-100 text-red-700{% else %}bg-blue-100 text-blue-700{% endif %}">
+              {{ req.get_status_display }}
+            </span>
+            {% if req.price %}
+            <span class="text-lg font-extrabold text-green-600">₹{{ req.price }}</span>
+            {% endif %}
+          </div>
+        </div>
+      </a>
+      {% endfor %}
+    </div>
+  {% else %}
+    <div class="text-center py-20 bg-white rounded-2xl shadow-sm border border-gray-100">
+      <p class="text-gray-500 font-medium">No jobs yet</p>
+      <p class="text-gray-400 text-sm mt-2">Go online and accept your first request</p>
+    </div>
+  {% endif %}
+</div>
+{% endblock %}

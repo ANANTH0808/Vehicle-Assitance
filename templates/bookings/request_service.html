@@ -1,0 +1,286 @@
+{% extends 'base.html' %}
+{% block title %}Request Help — RescueRide{% endblock %}
+
+{% block extra_head %}
+<style>
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .spin { animation: spin .7s linear infinite; display: inline-block; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto px-4 py-10">
+
+  <div class="mb-7">
+    <h1 class="text-2xl font-extrabold text-gray-900">Request Help</h1>
+    <p class="text-gray-400 mt-1 text-sm">Tell us where you are and what's wrong.</p>
+  </div>
+
+  <form method="post" enctype="multipart/form-data" id="reqForm" class="space-y-5" novalidate>
+    {% csrf_token %}
+    {{ form.user_latitude }}
+    {{ form.user_longitude }}
+
+    {# ── Location ── #}
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+      <h2 class="font-bold text-gray-900 mb-1">Your Location</h2>
+      <p class="text-xs text-gray-400 mb-4">GPS is optional — you can just type your address below.</p>
+
+      {# GPS button #}
+      <button type="button" id="gpsBtn"
+              class="w-full flex items-center justify-center gap-2 py-3 rounded-xl
+                     border-2 border-dashed border-blue-200 bg-blue-50 text-blue-700
+                     font-semibold text-sm hover:bg-blue-100 transition mb-3">
+        <svg id="gpsIcon" class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.244-4.243a8 8 0 1111.314 0z"/>
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2"
+            d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"/>
+        </svg>
+        <span id="gpsBtnLabel">Detect My Location Automatically</span>
+      </button>
+
+      {# Status area — only one shown at a time #}
+      <div id="locStatus"></div>
+
+      {# Address field #}
+      <div class="mt-3">
+        <label class="block text-sm font-semibold text-gray-700 mb-1.5">
+          Address / Landmark
+          <span class="font-normal text-gray-400">(type here if GPS doesn't work)</span>
+        </label>
+        {{ form.user_address }}
+        {% if form.user_address.errors %}
+          <p id="addrErr" class="text-red-500 text-xs mt-1">{{ form.user_address.errors.0 }}</p>
+        {% endif %}
+      </div>
+    </div>
+
+    {# ── Vehicle & Issue ── #}
+    <div class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+      <h2 class="font-bold text-gray-900 mb-4">Vehicle &amp; Issue</h2>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-4 mb-4">
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Vehicle Type</label>
+          {{ form.vehicle_type }}
+          {% if form.vehicle_type.errors %}<p class="text-red-500 text-xs mt-1">{{ form.vehicle_type.errors.0 }}</p>{% endif %}
+        </div>
+        <div>
+          <label class="block text-sm font-semibold text-gray-700 mb-1.5">Issue Type</label>
+          {{ form.issue_type }}
+          {% if form.issue_type.errors %}<p class="text-red-500 text-xs mt-1">{{ form.issue_type.errors.0 }}</p>{% endif %}
+        </div>
+      </div>
+
+      <div class="mb-4">
+        <label class="block text-sm font-semibold text-gray-700 mb-1.5">Description</label>
+        {{ form.description }}
+      </div>
+
+      <div>
+        <label class="block text-sm font-semibold text-gray-700 mb-1.5">
+          Photo <span class="font-normal text-gray-400">(optional)</span>
+        </label>
+        {{ form.issue_image }}
+      </div>
+    </div>
+
+    {# ── Nearby (shown after GPS) ── #}
+    <div id="nearbyWrap" style="display:none"
+         class="bg-white rounded-2xl border border-gray-100 shadow-sm p-5">
+      <h2 class="font-bold text-gray-900 mb-3 text-sm">Mechanics Near You</h2>
+      <div id="nearbyList" class="text-gray-400 text-sm">Searching…</div>
+    </div>
+
+    {# ── Submit ── #}
+    <button type="submit"
+            class="w-full py-4 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-2xl transition text-base">
+      Send Help Request
+    </button>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+(function () {
+  'use strict';
+
+  var latInput   = document.getElementById('id_user_latitude');
+  var lngInput   = document.getElementById('id_user_longitude');
+  var addrInput  = document.getElementById('id_user_address');
+  var gpsBtn     = document.getElementById('gpsBtn');
+  var gpsBtnLabel= document.getElementById('gpsBtnLabel');
+  var gpsIcon    = document.getElementById('gpsIcon');
+  var locStatus  = document.getElementById('locStatus');
+
+  /* ── status helpers ── */
+  function setStatus(html) { locStatus.innerHTML = html; }
+
+  function statusOk(msg) {
+    setStatus(
+      '<div class="flex items-center gap-2 bg-green-50 border border-green-200 rounded-xl px-4 py-2.5 text-green-700 text-sm font-medium mt-1">' +
+      '<svg class="w-4 h-4 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
+      '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>' +
+      '<span>' + msg + '</span></div>'
+    );
+  }
+
+  function statusErr(title, hint) {
+    setStatus(
+      '<div class="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 mt-1 text-sm">' +
+      '<p class="font-semibold text-amber-800">' + title + '</p>' +
+      (hint ? '<p class="text-amber-700 text-xs mt-1 leading-relaxed">' + hint + '</p>' : '') +
+      '</div>'
+    );
+  }
+
+  function statusInfo(msg) {
+    setStatus(
+      '<div class="flex items-center gap-2 bg-blue-50 border border-blue-100 rounded-xl px-4 py-2.5 text-blue-600 text-sm mt-1">' +
+      '<svg class="w-4 h-4 flex-shrink-0 spin" fill="none" stroke="currentColor" viewBox="0 0 24 24">' +
+      '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>' +
+      '</svg><span>' + msg + '</span></div>'
+    );
+  }
+
+  function resetBtn(label) {
+    gpsBtnLabel.textContent = label || 'Detect My Location Automatically';
+    gpsIcon.classList.remove('spin');
+    gpsBtn.disabled = false;
+  }
+
+  /* ── GPS callbacks ── */
+  function onSuccess(pos) {
+    clearTimeout(watchdog);
+    var lat = pos.coords.latitude;
+    var lng = pos.coords.longitude;
+    var acc = Math.round(pos.coords.accuracy);
+
+    latInput.value = lat;
+    lngInput.value = lng;
+
+    resetBtn('Location Detected');
+    statusOk('Location found (±' + acc + ' m). You can still edit the address below.');
+
+    /* try reverse geocode with Maps if available */
+    {% if GOOGLE_MAPS_API_KEY %}
+    if (typeof google !== 'undefined' && google.maps) {
+      new google.maps.Geocoder().geocode({ location: { lat: lat, lng: lng } }, function(res, st) {
+        if (st === 'OK' && res[0] && !addrInput.value.trim()) {
+          addrInput.value = res[0].formatted_address;
+        }
+      });
+    }
+    {% endif %}
+
+    loadNearby(lat, lng);
+  }
+
+  function onError(err) {
+    clearTimeout(watchdog);
+    var messages = {
+      1: {
+        title: 'Location permission denied',
+        hint:  'To allow: click the lock icon in your browser address bar → Site settings → Location → Allow. Then tap the button again.'
+      },
+      2: {
+        title: 'GPS / location unavailable',
+        hint:  'Make sure Location is enabled in your device settings. On a desktop PC, the browser uses your IP address for location — try again or type your address below.'
+      },
+      3: {
+        title: 'Location timed out',
+        hint:  'Took too long. Check your connection or GPS signal and try again. You can also just type your address below.'
+      }
+    };
+    var m = messages[err.code] || { title: 'Could not get location', hint: 'Please type your address in the field below.' };
+    resetBtn('Try Again');
+    statusErr(m.title, m.hint);
+  }
+
+  var watchdog;
+
+  /* ── Button click ── */
+  gpsBtn.addEventListener('click', function () {
+    if (!navigator.geolocation) {
+      statusErr('GPS not supported by this browser', 'Please type your address in the field below.');
+      return;
+    }
+
+    gpsBtnLabel.textContent = 'Detecting…';
+    gpsIcon.classList.add('spin');
+    gpsBtn.disabled = true;
+    setStatus('');
+    statusInfo('Requesting your location…');
+
+    /* watchdog: some browsers never call error() when permanently blocked */
+    watchdog = setTimeout(function () {
+      resetBtn('Try Again');
+      statusErr(
+        'Browser did not respond',
+        'Your browser may have silently blocked location access. ' +
+        'Check the address bar for a location icon or permission prompt. ' +
+        'Or simply type your address below and submit.'
+      );
+    }, 10000);
+
+    navigator.geolocation.getCurrentPosition(onSuccess, onError, {
+      timeout: 9000,
+      maximumAge: 0,
+      enableHighAccuracy: false
+    });
+  });
+
+  /* ── Nearby mechanics ── */
+  function loadNearby(lat, lng) {
+    var wrap = document.getElementById('nearbyWrap');
+    var list = document.getElementById('nearbyList');
+    wrap.style.display = 'block';
+    list.textContent = 'Searching…';
+
+    var vt = document.getElementById('id_vehicle_type').value || 'all';
+    fetch('/mechanics/nearby/?lat=' + lat + '&lng=' + lng + '&vehicle_type=' + vt)
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data.mechanics || !data.mechanics.length) {
+          list.innerHTML = '<p class="text-yellow-600 font-medium text-sm">No mechanics online nearby.<br>' +
+            '<span class="text-gray-400 text-xs">Your request will still be sent — a mechanic will respond when available.</span></p>';
+          return;
+        }
+        list.innerHTML = data.mechanics.slice(0, 3).map(function (m) {
+          return '<div class="flex items-center justify-between py-2.5 border-b border-gray-50 last:border-0">' +
+            '<div class="flex items-center gap-3">' +
+            '<div class="w-9 h-9 rounded-xl bg-orange-100 flex items-center justify-center text-orange-600 font-bold text-sm">' +
+            m.name.charAt(0).toUpperCase() + '</div>' +
+            '<div><p class="font-semibold text-gray-900 text-sm">' + m.name + '</p>' +
+            '<p class="text-xs text-gray-400">' + m.vehicle_types + '</p></div></div>' +
+            '<div class="text-right">' +
+            '<p class="text-sm font-bold text-blue-600">' + m.distance_km + ' km</p>' +
+            '<p class="text-xs text-yellow-500">' + m.rating + '\u2605</p></div></div>';
+        }).join('');
+      })
+      .catch(function () {
+        list.textContent = 'Could not load nearby mechanics.';
+      });
+  }
+
+  /* ── Form submit guard ── */
+  document.getElementById('reqForm').addEventListener('submit', function (e) {
+    var lat  = latInput.value.trim();
+    var addr = addrInput.value.trim();
+    if (!lat && !addr) {
+      e.preventDefault();
+      statusErr('Location required', 'Tap "Detect My Location" or type your address in the field above before submitting.');
+      addrInput.focus();
+      addrInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  });
+
+})();
+</script>
+
+{% if GOOGLE_MAPS_API_KEY %}
+<script src="https://maps.googleapis.com/maps/api/js?key={{ GOOGLE_MAPS_API_KEY }}" defer></script>
+{% endif %}
+{% endblock %}

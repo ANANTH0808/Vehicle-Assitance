@@ -1,0 +1,208 @@
+{% extends 'base.html' %}
+{% block title %}Mechanic Dashboard — RescueRide{% endblock %}
+
+{% block extra_head %}
+<style>
+  .pulse-dot { animation: pulse 2s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+  .request-card { transition: border-color .2s, background-color .2s; }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="max-w-2xl mx-auto px-4 py-12">
+
+  <!-- Header: name + status toggle -->
+  <div class="flex items-center justify-between mb-8">
+    <div>
+      <h1 class="text-2xl font-extrabold text-gray-900">{{ user.name }}</h1>
+      <div class="flex items-center mt-1.5 space-x-2">
+        {% if not profile.is_verified %}
+          <span class="px-2.5 py-1 bg-yellow-100 text-yellow-700 text-xs font-semibold rounded-full">Pending Verification</span>
+        {% else %}
+          <div class="w-2 h-2 rounded-full flex-shrink-0
+            {% if profile.is_available %}bg-green-500 pulse-dot{% else %}bg-gray-300{% endif %}">
+          </div>
+          <span class="text-sm text-gray-500">
+            {% if profile.is_available %}Online{% else %}Offline{% endif %}
+          </span>
+        {% endif %}
+      </div>
+    </div>
+
+    {% if profile.is_verified %}
+    <button id="toggleBtn" onclick="toggleAvailability()"
+            class="px-5 py-2.5 font-bold rounded-xl transition text-sm
+              {% if profile.is_available %}bg-gray-100 text-gray-700 hover:bg-gray-200
+              {% else %}bg-green-600 text-white hover:bg-green-700{% endif %}">
+      {% if profile.is_available %}Go Offline{% else %}Go Online{% endif %}
+    </button>
+    {% endif %}
+  </div>
+
+  <!-- Verification warning -->
+  {% if not profile.is_verified %}
+  <div class="bg-amber-50 border border-amber-200 rounded-2xl p-4 mb-6 flex items-start gap-3">
+    <svg class="w-5 h-5 text-amber-500 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/>
+    </svg>
+    <p class="text-sm text-amber-700">Your account is under review. You can accept requests once approved (24–48 hrs).</p>
+  </div>
+  {% endif %}
+
+  <!-- Active Job -->
+  {% if active_job %}
+  <div class="bg-blue-600 text-white rounded-2xl p-5 mb-6 flex items-center justify-between">
+    <div>
+      <p class="text-xs text-blue-200 font-medium uppercase tracking-wide">Active Job</p>
+      <p class="text-lg font-bold mt-0.5">{{ active_job.get_issue_type_display }}</p>
+      <p class="text-sm text-blue-200 mt-0.5">{{ active_job.customer.name }} &bull; {{ active_job.customer.phone }}</p>
+    </div>
+    <a href="{% url 'bookings:booking_detail' pk=active_job.pk %}"
+       class="px-4 py-2 bg-white text-blue-600 font-bold rounded-xl text-sm hover:bg-blue-50 transition flex-shrink-0">
+      Open
+    </a>
+  </div>
+  {% endif %}
+
+  <!-- Incoming Requests -->
+  <div class="bg-white rounded-2xl border border-gray-100 shadow-sm">
+    <div class="flex items-center justify-between px-5 py-4 border-b border-gray-100">
+      <h2 class="font-bold text-gray-900 text-sm">Incoming Requests</h2>
+      <div class="flex items-center gap-1.5">
+        <div class="w-1.5 h-1.5 rounded-full bg-green-500 pulse-dot"></div>
+        <span class="text-xs text-gray-400">Live</span>
+      </div>
+    </div>
+
+    <div id="pendingRequestsList">
+      {% if pending_requests %}
+        <div class="divide-y divide-gray-50">
+          {% for req in pending_requests %}
+          <div class="request-card flex items-center justify-between px-5 py-4 hover:bg-gray-50" id="req-{{ req.id }}">
+            <div class="flex-1 min-w-0 pr-4">
+              <div class="flex items-center gap-2 mb-0.5">
+                <span class="font-semibold text-gray-900 text-sm">{{ req.get_issue_type_display }}</span>
+                <span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs font-medium rounded-full">{{ req.get_vehicle_type_display }}</span>
+              </div>
+              {% if req.description %}
+                <p class="text-xs text-gray-400 truncate">{{ req.description }}</p>
+              {% endif %}
+              <p class="text-xs text-gray-300 mt-0.5">{{ req.created_at|timesince }} ago</p>
+            </div>
+            {% if profile.is_verified %}
+            <button onclick="acceptRequest({{ req.id }})"
+                    class="flex-shrink-0 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition">
+              Accept
+            </button>
+            {% endif %}
+          </div>
+          {% endfor %}
+        </div>
+      {% else %}
+        <div class="text-center py-12 px-5">
+          <p class="text-gray-400 text-sm">
+            {% if profile.is_available %}No requests right now. You'll see them here automatically.{% else %}Go online to start receiving requests.{% endif %}
+          </p>
+        </div>
+      {% endif %}
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_scripts %}
+<script>
+const isVerified = {{ profile.is_verified|yesno:"true,false" }};
+let isAvailable = {{ profile.is_available|yesno:"true,false" }};
+let pollingInterval = null;
+
+function toggleAvailability() {
+  const send = (body) => fetch('{% url "mechanics:toggle_availability" %}', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+    body: JSON.stringify(body)
+  }).then(r => r.json()).then(data => {
+    isAvailable = data.is_available;
+    showToast(data.message, isAvailable ? 'success' : 'info');
+    updateBtn();
+    isAvailable ? startPolling() : stopPolling();
+  });
+
+  navigator.geolocation.getCurrentPosition(
+    pos => send({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+    ()   => send({})
+  );
+}
+
+function updateBtn() {
+  const btn = document.getElementById('toggleBtn');
+  if (!btn) return;
+  if (isAvailable) {
+    btn.className = btn.className.replace('bg-green-600 text-white hover:bg-green-700', 'bg-gray-100 text-gray-700 hover:bg-gray-200');
+    btn.textContent = 'Go Offline';
+  } else {
+    btn.className = btn.className.replace('bg-gray-100 text-gray-700 hover:bg-gray-200', 'bg-green-600 text-white hover:bg-green-700');
+    btn.textContent = 'Go Online';
+  }
+}
+
+function acceptRequest(id) {
+  fetch(`/mechanic/accept-request/${id}/`, {
+    method: 'POST', headers: { 'X-CSRFToken': getCookie('csrftoken') }
+  })
+  .then(r => r.json())
+  .then(data => {
+    if (data.status === 'accepted') {
+      showToast('Request accepted!', 'success');
+      setTimeout(() => { window.location.href = data.redirect; }, 800);
+    } else {
+      showToast(data.error || 'Could not accept request.', 'error');
+    }
+  });
+}
+
+function pollRequests() {
+  fetch('{% url "mechanics:pending_requests_json" %}')
+    .then(r => r.json())
+    .then(data => {
+      const list = document.getElementById('pendingRequestsList');
+      if (!list) return;
+      if (!data.requests.length) {
+        list.innerHTML = `<div class="text-center py-12 px-5"><p class="text-gray-400 text-sm">No requests right now.</p></div>`;
+        return;
+      }
+      list.innerHTML = `<div class="divide-y divide-gray-50">` + data.requests.map(r => `
+        <div class="request-card flex items-center justify-between px-5 py-4 hover:bg-gray-50">
+          <div class="flex-1 min-w-0 pr-4">
+            <div class="flex items-center gap-2 mb-0.5">
+              <span class="font-semibold text-gray-900 text-sm">${r.issue_type}</span>
+              <span class="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs font-medium rounded-full">${r.vehicle_type}</span>
+            </div>
+            ${r.description ? `<p class="text-xs text-gray-400 truncate">${r.description}</p>` : ''}
+            <p class="text-xs text-gray-300 mt-0.5">${r.created_at}</p>
+          </div>
+          ${isVerified ? `<button onclick="acceptRequest(${r.id})" class="flex-shrink-0 px-4 py-2 bg-green-600 hover:bg-green-700 text-white text-xs font-bold rounded-lg transition">Accept</button>` : ''}
+        </div>`).join('') + `</div>`;
+    }).catch(() => {});
+}
+
+function startPolling() { pollingInterval = setInterval(pollRequests, 5000); }
+function stopPolling()  { clearInterval(pollingInterval); pollingInterval = null; }
+
+if (isAvailable) startPolling();
+
+if (isAvailable) {
+  setInterval(() => {
+    navigator.geolocation.getCurrentPosition(pos => {
+      fetch('{% url "mechanics:update_location" %}', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': getCookie('csrftoken') },
+        body: JSON.stringify({ latitude: pos.coords.latitude, longitude: pos.coords.longitude })
+      });
+    });
+  }, 30000);
+}
+</script>
+{% endblock %}
